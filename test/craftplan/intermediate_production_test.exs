@@ -130,7 +130,10 @@ defmodule Craftplan.IntermediateProductionTest do
     assert D.equal?(input_costs[ctx.lot.id], "0.015")
     assert D.equal?(input_costs[second.id], "0.02")
 
-    assert D.equal?(Ash.reload!(ctx.lot, load: :current_stock, actor: ctx.actor).current_stock, 720)
+    assert D.equal?(
+             Ash.reload!(ctx.lot, load: :current_stock, actor: ctx.actor).current_stock,
+             720
+           )
     assert D.equal?(Ash.reload!(second, load: :current_stock, actor: ctx.actor).current_stock, 80)
   end
 
