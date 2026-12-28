@@ -60,28 +60,6 @@ defmodule Craftplan.IntermediateProductionTest do
     MaterialBatch |> Changeset.for_create(:produce, params) |> Ash.create(actor: ctx.actor)
   end
 
-  defp receive_oil_lot!(ctx, code, quantity, unit_cost) do
-    lot =
-      Lot
-      |> Changeset.for_create(:create, %{
-        material_id: ctx.oil.id,
-        lot_code: code,
-        received_quantity: quantity,
-        unit_cost: unit_cost
-      })
-      |> Ash.create!(actor: ctx.actor)
-
-    Movement
-    |> Changeset.for_create(:adjust_stock, %{
-      material_id: ctx.oil.id,
-      lot_id: lot.id,
-      quantity: quantity
-    })
-    |> Ash.create!(actor: ctx.actor)
-
-    lot
-  end
-
   test "production consumes actual inputs once and stocks actual yield with frozen cost and genealogy",
        ctx do
     assert {:ok, batch} = produce(ctx)
@@ -142,33 +120,18 @@ defmodule Craftplan.IntermediateProductionTest do
                inputs: [%{lot_id: ctx.lot.id, quantity: 280}, %{lot_id: second.id, quantity: 20}]
              })
 
-    assert D.equal?(batch.total_cost, "4.6")
-    assert length(Ash.load!(batch, :inputs, actor: ctx.actor).inputs) == 2
-  end
-
-  test "output lot cost blends lots of one ingredient at different unit costs", ctx do
-    lot_a = receive_oil_lot!(ctx, "RAW-A", 60, "0.80")
-    lot_b = receive_oil_lot!(ctx, "RAW-B", 40, "1.10")
-
-    assert {:ok, batch} =
-             produce(ctx, %{
-               actual_quantity: 85,
-               inputs: [%{lot_id: lot_a.id, quantity: 60}, %{lot_id: lot_b.id, quantity: 40}]
-             })
-
     batch = Ash.load!(batch, [output_lot: [:current_stock], inputs: [:lot]], actor: ctx.actor)
 
-    assert D.equal?(batch.total_cost, "92")
-    assert D.equal?(batch.output_lot.current_stock, 85)
-    assert D.equal?(D.round(batch.output_lot.unit_cost, 8), "1.08235294")
+    assert D.equal?(batch.total_cost, "4.6")
+    assert D.equal?(batch.output_lot.current_stock, 240)
+    assert D.equal?(D.round(batch.output_lot.unit_cost, 8), "0.01916667")
 
-    by_lot = Map.new(batch.inputs, &{&1.lot.lot_code, &1})
-    assert D.equal?(by_lot["RAW-A"].unit_cost, "0.80")
-    assert D.equal?(by_lot["RAW-B"].unit_cost, "1.10")
+    input_costs = Map.new(batch.inputs, &{&1.lot.id, &1.unit_cost})
+    assert D.equal?(input_costs[ctx.lot.id], "0.015")
+    assert D.equal?(input_costs[second.id], "0.02")
 
-    for lot <- [lot_a, lot_b] do
-      assert D.equal?(Ash.reload!(lot, load: :current_stock, actor: ctx.actor).current_stock, 0)
-    end
+    assert D.equal?(Ash.reload!(ctx.lot, load: :current_stock, actor: ctx.actor).current_stock, 720)
+    assert D.equal?(Ash.reload!(second, load: :current_stock, actor: ctx.actor).current_stock, 80)
   end
 
   test "foreign recipe, repeated lot, and missing or additional materials are rejected", ctx do
