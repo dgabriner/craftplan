@@ -134,6 +134,7 @@ defmodule Craftplan.IntermediateProductionTest do
              Ash.reload!(ctx.lot, load: :current_stock, actor: ctx.actor).current_stock,
              720
            )
+
     assert D.equal?(Ash.reload!(second, load: :current_stock, actor: ctx.actor).current_stock, 80)
   end
 
