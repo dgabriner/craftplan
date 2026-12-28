@@ -207,4 +207,64 @@ defmodule Craftplan.InventoryForecastingTest do
   defp cover_equals?(%Decimal{} = left, %Decimal{} = right), do: Decimal.compare(left, right) == :eq
 
   defp cover_equals?(_, _), do: false
+
+  test "owner_grid_rows counts only the unreceived remainder of a partially received purchase order" do
+    ensure_settings!()
+    actor = Craftplan.DataCase.staff_actor()
+
+    m1 = material!("Flour")
+    m2 = material!("Sugar")
+    stock!(m1, 50)
+    stock!(m2, 50)
+    product = product_with_recipe!(m1, m2)
+
+    today = Date.utc_today()
+    order!(product, DateTime.new!(today, ~T[10:00:00], "Etc/UTC"), 1)
+
+    supplier =
+      Craftplan.Inventory.Supplier
+      |> Ash.Changeset.for_create(:create, %{name: "Mill Co.", contact_email: "mill@example.test"})
+      |> Ash.create!(actor: actor)
+
+    po =
+      Craftplan.Inventory.PurchaseOrder
+      |> Ash.Changeset.for_create(:create, %{
+        supplier_id: supplier.id,
+        status: :ordered,
+        ordered_at: DateTime.utc_now()
+      })
+      |> Ash.create!(actor: actor)
+
+    item =
+      Craftplan.Inventory.PurchaseOrderItem
+      |> Ash.Changeset.for_create(:create, %{
+        purchase_order_id: po.id,
+        material_id: m1.id,
+        quantity: Decimal.new(100),
+        unit_price: Decimal.new("1.00")
+      })
+      |> Ash.create!(actor: actor)
+
+    assert {:ok, _} =
+             Craftplan.Inventory.Receiving.receive_po(po.id,
+               actor: actor,
+               lot_receipts: [
+                 %{
+                   purchase_order_item_id: item.id,
+                   material_id: m1.id,
+                   lot_code: "PARTIAL-01",
+                   quantity: Decimal.new(40)
+                 }
+               ]
+             )
+
+    [row | _] =
+      [today]
+      |> InventoryForecasting.owner_grid_rows([lookback_days: 0], actor)
+      |> Enum.filter(&(&1.material_id == m1.id))
+
+    # 40 of the 100 ordered units are already in stock, so 60 remain on order.
+    assert Decimal.equal?(row.on_hand, 90)
+    assert Decimal.equal?(row.on_order, 60)
+  end
 end
